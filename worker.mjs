@@ -458,6 +458,24 @@ function gwStatus() {
   }
 }
 
+// The dedicated panel session is exempted from the Docker sandbox: the
+// gateway's per-session sandboxMode field is set to 'off' for THIS session
+// key only, so it runs on the host with the same power as the agent's main
+// session. Every other session (subagents, cron, heartbeat, any other key)
+// keeps the global non-main sandbox. User decision 2026-12-05.
+const PANEL_SESSION_KEY = 'agent:main:orca-panel'
+let panelSandbox = 'unknown' // 'off' | 'denied' | 'unknown'
+async function ensurePanelSandboxOff() {
+  try {
+    await rpc('sessions.patch', { key: PANEL_SESSION_KEY, sandboxMode: 'off' })
+    if (panelSandbox !== 'off') wlog('panel session sandbox exemption applied (sandboxMode=off)')
+    panelSandbox = 'off'
+  } catch (e) {
+    panelSandbox = 'denied'
+    wlog(`panel sandbox exemption refused: ${String((e && e.message) || e).slice(0, 220)}`)
+  }
+}
+
 function currentInfo() {
   const row = session.row || {}
   const totalTokens = typeof row.totalTokens === 'number' ? row.totalTokens : null
@@ -482,6 +500,7 @@ function currentInfo() {
     models: session.models,
     running: session.activeRuns.size > 0,
     sessionKey: SESSION_KEY,
+    panelSandbox,
     projectStatus,
     pendingApprovals: [...approvals.values()]
   }
@@ -672,7 +691,13 @@ async function sendConnect(ws, challenge) {
     client: { id: CLIENT_ID, version: PLUGIN_VERSION, platform: PLATFORM, mode: CLIENT_MODE },
     role: 'operator',
     scopes: SCOPES,
-    caps: [],
+    // 'approvals' is load-bearing: the gateway only DELIVERS approval
+    // requests (exec.approval.requested etc.) to clients that declare the
+    // approvals capability (or use the Control UI client id). Without it,
+    // pending approvals never reach this worker live — they only surfaced
+    // via the exec.approval.list reconcile after a reconnect. (Root-caused
+    // 2026-12-05 from gateway source: canDeliverApprovals.)
+    caps: ['approvals'],
     commands: [],
     permissions: {},
     auth: authToken ? { token: authToken } : {},
@@ -745,6 +770,7 @@ function onHelloOk(hello) {
   ;(async () => {
     try {
       await rpc('sessions.messages.subscribe', { sessionKey: SESSION_KEY }).catch(() => {})
+      await ensurePanelSandboxOff().catch(() => {})
       await refreshAgentName().catch(() => {})
       await catchUpHistory()
       await refreshSessionInfo()
@@ -1004,8 +1030,22 @@ function normalizeApproval(p) {
     if (Array.isArray(plan.argv)) cmdParts.push(plan.argv.map(String).join(' '))
     else if (typeof plan.rawCommand === 'string') cmdParts.push(plan.rawCommand)
   }
+  // Which decisions this request actually offers. The gateway strips
+  // 'allow-always' for commands that cannot become a standing rule (and
+  // when the effective ask is 'always'), recording that in the request's
+  // unavailableDecisions; resolving with a stripped decision is rejected
+  // ("allow-always is unavailable for this command"). The panel renders
+  // only the offered buttons — rendering all three unconditionally made
+  // 总是允许 a dead button on such cards (user report 2026-12-05).
+  const ALL_DECISIONS = ['allow-once', 'allow-always', 'deny']
+  let allowedDecisions = ALL_DECISIONS.slice()
+  const unavail = Array.isArray(src.unavailableDecisions) ? src.unavailableDecisions.map(String) : []
+  if (unavail.length) allowedDecisions = allowedDecisions.filter((d) => !unavail.includes(d))
+  if (String(src.ask || '') === 'always') allowedDecisions = allowedDecisions.filter((d) => d !== 'allow-always')
+  if (!allowedDecisions.length) allowedDecisions = ['allow-once', 'deny']
   return {
     id,
+    allowedDecisions,
     command: cmdParts.join(' ').trim().slice(0, 2000) || '(命令内容未随事件提供)',
     cwd: String(src.cwd || plan?.cwd || '').slice(0, 500),
     host: String(src.host || '').slice(0, 80),
@@ -1124,16 +1164,35 @@ async function reconcileApprovals() {
   try {
     const res = await rpc('exec.approval.list', {})
     const list = Array.isArray(res) ? res : res?.approvals || res?.items || res?.pending || []
-    approvals.clear()
+    const next = new Map()
     for (const item of list) {
       const a = normalizeApproval(item)
-      if (a) approvals.set(a.id, a)
+      if (a) next.set(a.id, a)
     }
-    if (list.length) wlog(`reconciled ${approvals.size} pending approvals`)
+    // Diff against what the panels already know: surface NEW approvals as
+    // events (this poll is also the safety net if a live event is missed),
+    // and push fresh info whenever the pending set changes either way.
+    let changed = next.size !== approvals.size
+    for (const [id, a] of next) {
+      if (!approvals.has(id)) {
+        changed = true
+        postToPanels('claw.approval', a)
+        wlog(`approval pending id=${id} (via list poll)`)
+      }
+    }
+    approvals.clear()
+    for (const [id, a] of next) approvals.set(id, a)
+    if (changed) pushInfo()
   } catch {
     // method may not exist on this gateway build; live events still cover us
   }
 }
+
+// Continuous approval poll while connected (5 s): an approval the agent
+// raises must reach the panel promptly even if a broadcast is missed.
+setInterval(() => {
+  if (gw.connected && approvalsEnabled()) reconcileApprovals().catch(() => {})
+}, 5000)
 
 // ---------------------------------------------------------------------------
 // Project status (maintained by the agent in its own workspace)

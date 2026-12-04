@@ -131,7 +131,7 @@
 <header>
   <div id="avatar">🦞</div>
   <div id="headMain">
-    <div id="nameRow"><span id="nameText">OpenClaw</span><span id="verText">v0.2.9</span></div>
+    <div id="nameRow"><span id="nameText">OpenClaw</span><span id="verText">v0.2.13</span></div>
     <div id="statusRow"><span id="dot"></span><span id="statusText">连接中…</span></div>
     <div id="usageRow"></div>
   </div>
@@ -406,19 +406,29 @@
       meta.className = 'meta'; meta.textContent = [sessLabel, a.cwd, fmtTime(a.at)].filter(Boolean).join(' · ')
       const row = document.createElement('div')
       row.className = 'row'
+      const errLine = document.createElement('div')
+      errLine.className = 'err'
       const mk = (label, decision) => {
         const b = document.createElement('button')
         b.type = 'button'; b.className = 'btn small'; b.textContent = label; b.disabled = !canResolve
         b.addEventListener('click', async () => {
           row.querySelectorAll('button').forEach((x) => (x.disabled = true))
+          errLine.textContent = ''
           const r = await plugin.request('claw.approve', { id: a.id, decision }, { timeoutMs: 15000 }).catch(() => null)
-          if (!r || !r.ok) row.querySelectorAll('button').forEach((x) => (x.disabled = !canResolve))
-          else card.remove()
+          if (!r || !r.ok) {
+            row.querySelectorAll('button').forEach((x) => (x.disabled = !canResolve))
+            errLine.textContent = '操作失败：' + ((r && r.error) || '无响应')
+          } else card.remove()
         })
         return b
       }
-      row.append(mk('允许一次', 'allow-once'), mk('总是允许', 'allow-always'), mk('拒绝', 'deny'))
-      card.append(head, cmd, meta, row)
+      // Render only the decisions this request actually offers — the
+      // gateway rejects unoffered ones (notably allow-always on commands
+      // that cannot become a standing rule).
+      const offered = Array.isArray(a.allowedDecisions) && a.allowedDecisions.length ? a.allowedDecisions : ['allow-once', 'allow-always', 'deny']
+      const LABELS = { 'allow-once': '允许一次', 'allow-always': '总是允许', 'deny': '拒绝' }
+      for (const d of offered) if (LABELS[d]) row.appendChild(mk(LABELS[d], d))
+      card.append(head, cmd, meta, row, errLine)
       approvalsEl.appendChild(card)
     }
   }
@@ -451,6 +461,8 @@
     statusEl.textContent = on ? (next.running ? '正在干活…' : '在线') : (gw.detail || '网关未连接')
     const parts = []
     if (next.modelDisplayName || next.model) parts.push(next.modelDisplayName || next.model)
+    if (next.panelSandbox === 'off') parts.push('宿主权限')
+    else if (next.panelSandbox === 'denied') parts.push('沙箱豁免被拒')
     if (next.totalTokens != null && next.contextTokens != null) {
       parts.push(fmtTokens(next.totalTokens) + '/' + fmtTokens(next.contextTokens) + (next.contextPct != null ? ' (' + next.contextPct + '%)' : ''))
     }
@@ -948,11 +960,16 @@
 
   // ---------------- wiring ----------------
   async function refresh() {
+    const wasNear = nearBottom()
     const next = await plugin.request('claw.info', {}, { timeoutMs: 10000 }).catch(() => null)
     if (next) renderInfo(next)
+    if (streamEl || streamRunId) return
     const h = await plugin.request('claw.history', {}, { timeoutMs: 10000 }).catch(() => null)
     if (h && Array.isArray(h.messages)) for (const m of h.messages) addMsg(m, false)
-    scrollDown()
+    // Only follow to the bottom if the user was already there — the 5s
+    // sync used to scrollDown() unconditionally and yanked anyone reading
+    // history back to the latest message (user report 2026-12-05).
+    if (wasNear) scrollDown()
   }
   plugin.on('claw.message', (msg) => addMsg(msg))
   plugin.on('claw.stream', (s) => { if (s) setStream(s.runId, s.text) })
@@ -961,12 +978,21 @@
   plugin.on('claw.approval', () => refresh())
   plugin.on('claw.status', () => refresh())
   plugin.on('claw.history', (h) => {
+    // While a reply is streaming, a full history re-render would wipe the
+    // streaming bubble and rebuild the whole list (the panel pulls history
+    // every 5s as a fallback) — the reply then looks frozen until it ends.
+    // Skip the re-render mid-stream; streamEnd + the next sync catch up.
+    if (streamEl || streamRunId) return
     if (h && Array.isArray(h.messages)) {
+      const wasNear = nearBottom()
+      const prevTop = msgsEl.scrollTop
+      const prevH = msgsEl.scrollHeight
       seen.clear()
       msgsEl.innerHTML = ''
       streamEl = null; streamRunId = null
       for (const m of h.messages) addMsg(m, false)
-      scrollDown()
+      if (wasNear) scrollDown()
+      else msgsEl.scrollTop = Math.max(0, prevTop + (msgsEl.scrollHeight - prevH))
     }
   })
   refresh()
