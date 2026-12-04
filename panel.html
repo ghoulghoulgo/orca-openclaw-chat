@@ -1,0 +1,976 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenClaw Chat</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #ffffff; --fg: #1a1a1a; --muted: #8a8f98; --line: #e6e7ea;
+    --bubble-me: #2563eb; --bubble-me-fg: #ffffff;
+    --bubble-them: #f1f2f4; --bubble-them-fg: #1a1a1a;
+    --accent: #d4382c; --ok: #22a06b; --warn: #e8a13a; --bad: #d4382c;
+    --card: #fff8e6; --card-line: #e8cf8a;
+    --panel: #f7f7f9; --btn: #eef0f3; --link: #2563eb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1e22; --fg: #e8e9eb; --muted: #9aa0a8; --line: #33363c;
+      --bubble-them: #2a2d33; --bubble-them-fg: #e8e9eb;
+      --card: #33300f; --card-line: #6b5f22;
+      --panel: #232529; --btn: #2a2d33; --link: #7db4ff;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--line); border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--muted); border: 2px solid transparent; background-clip: padding-box; }
+  ::-webkit-scrollbar-button { display: none; }
+  ::-webkit-scrollbar-corner { background: transparent; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--fg);
+    display: flex; flex-direction: column; height: 100vh; font-size: 14px; overflow: hidden;
+  }
+  header { padding: 10px 12px 8px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: flex-start; flex: none; }
+  #avatar { width: 40px; height: 40px; border-radius: 50%; flex: none; background: var(--bubble-them); display: flex; align-items: center; justify-content: center; font-size: 22px; }
+  #headMain { flex: 1; min-width: 0; }
+  #nameRow { display: flex; align-items: baseline; gap: 6px; }
+  #nameText { font-weight: 600; font-size: 15px; }
+  #verText { color: var(--muted); font-size: 11px; }
+  #statusRow { display: flex; align-items: center; gap: 6px; margin-top: 2px; color: var(--muted); font-size: 12px; }
+  #dot { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); flex: none; }
+  #dot.on { background: var(--ok); }
+  #dot.busy { background: var(--warn); }
+  #usageRow { margin-top: 2px; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #projBar { display: none; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--bubble-them); font-size: 12px; flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #projBar.show { display: block; }
+  nav#tabs { display: flex; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--line); flex-wrap: nowrap; overflow-x: auto; flex: none; }
+  nav#tabs button { background: transparent; color: var(--muted); border: 1px solid transparent; padding: 5px 8px; border-radius: 10px; cursor: pointer; font-size: 12.5px; font-family: inherit; white-space: nowrap; }
+  nav#tabs button.active { background: var(--btn); color: var(--fg); border-color: var(--line); }
+  main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  section.page { display: none; flex: 1; overflow-y: auto; padding: 10px 12px; }
+  section.page.active { display: block; }
+  #view-chat { display: none; flex: 1; flex-direction: column; min-height: 0; }
+  #view-chat.active { display: flex; }
+  #msgs { flex: 1; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .msg { max-width: 97%; padding: 8px 11px; border-radius: 16px; white-space: pre-wrap; word-break: break-word; line-height: 1.55; }
+  .msg.assistant { background: var(--bubble-them); color: var(--bubble-them-fg); align-self: flex-start; border-bottom-left-radius: 6px; }
+  .msg.user { background: var(--bubble-me); color: var(--bubble-me-fg); align-self: flex-end; border-bottom-right-radius: 6px; }
+  .msg .meta { display: block; font-size: 11px; color: var(--muted); margin-bottom: 3px; }
+  .msg.user .meta { color: rgba(255,255,255,.75); }
+  .msg a { color: var(--link); }
+  .msg.user a { color: #cfe2ff; }
+  .msg img.att { max-width: 220px; border-radius: 8px; display: block; margin-top: 4px; }
+  .foldbtn { color: var(--link); cursor: pointer; font-size: 12.5px; display: inline-block; margin-top: 4px; }
+  .msg.user .foldbtn { color: #cfe2ff; }
+  .chip { display: inline-block; background: rgba(127,127,140,.25); border-radius: 6px; padding: 2px 7px; font-size: 12px; margin-top: 4px; }
+  .approval { margin: 8px 12px 0; padding: 8px 10px; border: 1px solid var(--card-line); background: var(--card); border-radius: 12px; font-size: 12px; }
+  .approval .cmd { font-family: Consolas, monospace; word-break: break-all; margin: 4px 0; }
+  .approval .meta { color: var(--muted); }
+  .approval .row { display: flex; gap: 6px; margin-top: 6px; }
+  .btn { background: var(--btn); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: 5px 11px; cursor: pointer; font-size: 13px; font-family: inherit; }
+  .btn:hover { filter: brightness(1.06); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.small { padding: 3px 8px; font-size: 12px; }
+  .btn.danger { color: var(--bad); }
+  footer { border-top: 1px solid var(--line); padding: 8px 10px; position: relative; flex: none; }
+  #attachBar { display: none; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+  #attachBar .thumb { position: relative; }
+  #attachBar img { height: 44px; border-radius: 6px; }
+  #attachBar .thumb button { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border-radius: 50%; background: var(--bad); color: #fff; border: none; cursor: pointer; font-size: 11px; line-height: 1; }
+  #toolbar { display: flex; align-items: center; gap: 7px; margin-bottom: 3px; flex-wrap: nowrap; }
+  #toolbar button { background: var(--btn); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; height: 32px; cursor: pointer; font-size: 13px; padding: 0 9px; font-family: inherit; white-space: nowrap; flex: none; }
+  #plusBtn, #shieldBtn { min-width: 34px; font-size: 15px; padding: 0 7px; }
+  .pickers { display: flex; gap: 6px; margin-left: auto; min-width: 0; align-items: center; flex: 1; }
+  .pickers select { background: var(--btn); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; height: 32px; flex: 1; min-width: 0; font-size: 12.5px; padding: 0 4px; font-family: inherit; }
+  #inputRow { display: flex; gap: 7px; align-items: flex-end; }
+  #input { flex: 1; background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; font-size: 14px; resize: none; height: 38px; min-height: 38px; font-family: inherit; }
+  #dragBar { height: 10px; margin: 0 -10px 3px; cursor: ns-resize; display: flex; align-items: center; justify-content: center; touch-action: none; flex: none; }
+  #dragBar span { width: 44px; height: 4px; border-radius: 2px; background: var(--line); transition: background .15s; pointer-events: none; }
+  #dragBar:hover span { background: var(--muted); }
+  #send { background: var(--accent); color: #fff; border: none; border-radius: 12px; padding: 9px 16px; cursor: pointer; font-size: 14px; font-family: inherit; }
+  .popup { position: absolute; bottom: calc(100% + 4px); left: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 8px; display: none; z-index: 30; min-width: 240px; box-shadow: 0 8px 28px rgba(0,0,0,.28); }
+  .popup.open { display: block; }
+  .popup .mi { display: flex; align-items: center; gap: 8px; padding: 8px 9px; border-radius: 10px; cursor: pointer; font-size: 13.5px; }
+  .popup .mi:hover { background: var(--btn); }
+  .popup .mi .tick { margin-left: auto; color: var(--ok); }
+  .popup .mi .sub { color: var(--muted); font-size: 12px; margin-left: auto; }
+  .popup .cap { color: var(--muted); font-size: 11.5px; padding: 4px 9px 2px; letter-spacing: .06em; }
+  #effortPop { left: auto; right: 10px; width: 260px; }
+  #effortPop input[type=range] { width: 100%; height: 30px; accent-color: var(--accent); cursor: pointer; }
+  #effortLabel { text-align: right; color: var(--warn); font-size: 13px; min-height: 18px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; margin-bottom: 8px; }
+  .card .t { font-weight: 600; font-size: 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .card .s { color: var(--muted); font-size: 12.5px; margin-top: 3px; line-height: 1.55; word-break: break-word; white-space: pre-wrap; }
+  .card .row { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .tag { background: var(--btn); border-radius: 8px; padding: 1px 7px; font-size: 11.5px; color: var(--muted); }
+  .tag.green { color: var(--ok); } .tag.red { color: var(--bad); } .tag.gold { color: var(--warn); }
+  .phead { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .phead .t { font-size: 15px; font-weight: 600; }
+  .phead .sp { flex: 1; }
+  .err { color: var(--bad); font-size: 13px; margin: 6px 0; white-space: pre-wrap; word-break: break-word; }
+  .empty { color: var(--muted); font-size: 13px; padding: 14px 4px; }
+  pre.dump { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 9px; font-size: 11.5px; overflow-x: auto; white-space: pre-wrap; word-break: break-word; max-height: 420px; overflow-y: auto; }
+  details.cfg { margin-bottom: 4px; }
+  details.cfg summary { cursor: pointer; padding: 5px 4px; }
+  details.cfg .inner { padding-left: 14px; }
+  form.cronform { display: none; }
+  form.cronform.open { display: block; }
+  form.cronform label { display: block; color: var(--muted); font-size: 12.5px; margin: 8px 0 3px; }
+  form.cronform input, form.cronform textarea { width: 100%; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: 7px 9px; font-size: 13.5px; font-family: inherit; }
+  .secttl { font-size: 13px; color: var(--muted); letter-spacing: .05em; margin: 16px 0 7px; }
+  .secttl:first-child { margin-top: 0; }
+  .cur { outline: 2px solid var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <div id="avatar">🦞</div>
+  <div id="headMain">
+    <div id="nameRow"><span id="nameText">OpenClaw</span><span id="verText">v0.2.9</span></div>
+    <div id="statusRow"><span id="dot"></span><span id="statusText">连接中…</span></div>
+    <div id="usageRow"></div>
+  </div>
+</header>
+<div id="projBar"></div>
+<nav id="tabs">
+  <button data-tab="chat" class="active">聊天</button>
+  <button data-tab="sessions">会话</button>
+  <button data-tab="usage">用量</button>
+  <button data-tab="skills">技能</button>
+  <button data-tab="plugins">插件</button>
+  <button data-tab="cron">定时</button>
+  <button data-tab="more">更多</button>
+</nav>
+<main>
+  <section id="view-chat" class="active">
+    <div id="approvals"></div>
+    <div id="msgs"></div>
+    <footer>
+      <div id="attachBar"></div>
+      <div id="toolbar">
+        <button id="plusBtn" type="button" title="更多">+</button>
+        <button id="shieldBtn" type="button" title="会话权限">🛡️</button>
+        <div class="pickers">
+          <select id="modelPick" title="模型"></select>
+          <button id="effortBtn" type="button" title="思考强度">强度</button>
+        </div>
+      </div>
+      <div id="dragBar" title="拖动调整输入框高度"><span></span></div>
+      <div id="inputRow">
+        <textarea id="input" rows="1" placeholder="输入消息，Enter 发送"></textarea>
+        <button id="send" type="button">发送</button>
+      </div>
+      <div class="popup" id="plusMenu">
+        <div class="mi" data-act="skills">🧩 技能<span class="sub">打开技能页</span></div>
+        <div class="mi" data-act="plugins">🔌 插件<span class="sub">打开插件页</span></div>
+        <div class="cap">WEB SEARCH（本会话）</div>
+        <div class="mi" data-act="ws" data-v="true">联网搜索：开</div>
+        <div class="mi" data-act="ws" data-v="false">联网搜索：关</div>
+        <div class="mi" data-act="ws" data-v="null">联网搜索：跟随默认</div>
+        <div class="cap">附件</div>
+        <div class="mi" data-act="attach">🖼️ 添加图片附件</div>
+      </div>
+      <div class="popup" id="shieldMenu">
+        <div class="cap">PERMISSIONS（本会话权限）</div>
+        <div class="mi" data-mode="null">Agent default<span class="sub">用智能体默认</span></div>
+        <div class="mi" data-mode="read-only">Read only<span class="sub">只读</span></div>
+        <div class="mi" data-mode="guarded">Ask me<span class="sub">出工作区先问</span></div>
+        <div class="mi" data-mode="workspace">Auto-review<span class="sub">AI 审核</span></div>
+        <div class="mi" data-mode="full">Full access<span class="sub">全权</span></div>
+      </div>
+      <div class="popup" id="effortPop">
+        <div class="cap">EFFORT（思考强度）</div>
+        <div id="effortLabel">—</div>
+        <input type="range" id="effortRange" min="0" max="0" step="1" value="0">
+      </div>
+      <input id="fileInput" type="file" accept="image/*" multiple hidden>
+    </footer>
+  </section>
+  <section id="view-sessions" class="page">
+    <div class="phead"><span class="t">会话</span><span class="sp"></span>
+      <button class="btn small" id="sessNew">＋ 新建</button>
+      <button class="btn small" id="sessRefresh">刷新</button></div>
+    <div class="err" id="sessErr"></div>
+    <div id="sessList"></div>
+  </section>
+  <section id="view-usage" class="page">
+    <div class="phead"><span class="t">用量</span><span class="sp"></span>
+      <button class="btn small" id="usageRefresh">刷新</button></div>
+    <div class="err" id="usageErr"></div>
+    <div id="usageBody"></div>
+  </section>
+  <section id="view-skills" class="page">
+    <div class="phead"><span class="t">技能</span><span class="sp"></span>
+      <button class="btn small" id="skillsRefresh">刷新</button></div>
+    <div class="err" id="skillsErr"></div>
+    <div id="skillsList"></div>
+  </section>
+  <section id="view-plugins" class="page">
+    <div class="phead"><span class="t">插件</span><span class="sp"></span>
+      <button class="btn small" id="pluginsRefresh">刷新</button></div>
+    <div class="err" id="pluginsErr"></div>
+    <div id="pluginsList"></div>
+  </section>
+  <section id="view-cron" class="page">
+    <div class="phead"><span class="t">定时任务</span><span class="sp"></span>
+      <button class="btn small" id="cronNewBtn">＋ 新建</button>
+      <button class="btn small" id="cronRefresh">刷新</button></div>
+    <form class="cronform card" id="cronForm">
+      <label>名称</label><input id="cfName" placeholder="任务名">
+      <label>cron 表达式（分 时 日 月 周）</label><input id="cfExpr" placeholder="0 9 * * *">
+      <label>到时让智能体做什么</label><textarea id="cfMsg" rows="3" placeholder="例如：把今天的待办整理成简报"></textarea>
+      <div style="display:flex;gap:6px;margin-top:10px">
+        <button class="btn primary" type="submit">创建</button>
+        <button class="btn" type="button" id="cfCancel">取消</button>
+      </div>
+      <div class="err" id="cfErr"></div>
+    </form>
+    <div class="err" id="cronErr"></div>
+    <div id="cronList"></div>
+    <div id="cronRuns"></div>
+  </section>
+  <section id="view-more" class="page">
+    <div class="secttl">频道</div>
+    <div class="err" id="chanErr"></div><div id="chanList"></div>
+    <div class="secttl">智能体</div>
+    <div class="err" id="agentErr"></div><div id="agentList"></div>
+    <div class="secttl">活动（近期会话）</div>
+    <div id="actList"></div>
+    <div class="secttl">配置（只读，密钥已打码）</div>
+    <div class="err" id="cfgErr"></div><div id="cfgBody"></div>
+    <div class="secttl">日志</div>
+    <div class="phead"><span class="sp"></span><button class="btn small" id="logRefresh">刷新日志</button></div>
+    <div class="err" id="logErr"></div><pre class="dump" id="logBody">（点刷新加载）</pre>
+  </section>
+</main>
+<script type="module">
+  const plugin = orca.plugin
+  const $ = (id) => document.getElementById(id)
+  const msgsEl = $('msgs'), inputEl = $('input'), sendEl = $('send')
+  const dotEl = $('dot'), statusEl = $('statusText')
+  const usageEl = $('usageRow'), nameEl = $('nameText'), verEl = $('verText')
+  const projEl = $('projBar'), approvalsEl = $('approvals'), attachBar = $('attachBar')
+  const fileInput = $('fileInput'), modelPick = $('modelPick')
+  const effortBtn = $('effortBtn'), effortPop = $('effortPop')
+  const effortRange = $('effortRange'), effortLabel = $('effortLabel')
+  const plusBtn = $('plusBtn'), plusMenu = $('plusMenu')
+  const shieldBtn = $('shieldBtn'), shieldMenu = $('shieldMenu')
+
+  const seen = new Set()
+  let pendingImages = []
+  let info = null
+  let streamEl = null, streamRunId = null
+  const URL_RE = /(https?:\/\/[^\s<>"'）】。，、；：！？]+)/g
+  const FOLD_AT = 700
+  const LEVEL_LABELS = { off: 'Off', adaptive: 'Adaptive', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Maximum', ultra: 'Ultra' }
+
+  function fmtTokens(n) {
+    if (n == null) return '?'
+    if (n >= 1000000) return (Math.round(n / 100000) / 10) + 'm'
+    if (n >= 1000) return (Math.round(n / 100) / 10) + 'k'
+    return String(n)
+  }
+  function fmtCtx(n) {
+    if (!n) return ''
+    if (n >= 1000000) return (Math.round(n / 100000) / 10) + 'M'
+    if (n >= 1000) return Math.round(n / 1000) + 'k'
+    return String(n)
+  }
+  function fmtTime(ts) {
+    if (!ts) return ''
+    try { return new Date(ts).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) } catch { return '' }
+  }
+  function esc(s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])) }
+  function asArray(res, keys) {
+    if (Array.isArray(res)) return res
+    if (res && typeof res === 'object') {
+      for (const k of keys || []) if (Array.isArray(res[k])) return res[k]
+      for (const v of Object.values(res)) if (Array.isArray(v)) return v
+    }
+    return []
+  }
+  async function rpc(method, params) {
+    const r = await plugin.request('claw.rpc', { method, params: params || {} }, { timeoutMs: 25000 }).catch(() => null)
+    return r || { ok: false, error: '无响应（worker 未连接？）' }
+  }
+  function scalars(obj, max = 10) {
+    const out = []
+    if (!obj || typeof obj !== 'object') return out
+    for (const [k, v] of Object.entries(obj)) {
+      if (v === null || v === undefined || typeof v === 'object') continue
+      out.push(k + '：' + String(v).slice(0, 60))
+      if (out.length >= max) break
+    }
+    return out
+  }
+
+  // ---------------- chat ----------------
+  function linkifyInto(parent, text) {
+    let last = 0
+    for (const m of text.matchAll(URL_RE)) {
+      if (m.index > last) parent.appendChild(document.createTextNode(text.slice(last, m.index)))
+      const a = document.createElement('a')
+      a.textContent = m[0]; a.href = m[0]
+      a.addEventListener('click', (e) => { e.preventDefault(); try { orca.shell.openExternal(m[0]) } catch {} })
+      parent.appendChild(a)
+      last = m.index + m[0].length
+    }
+    if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)))
+  }
+  const nearBottom = () => msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < 120
+  const scrollDown = () => { msgsEl.scrollTop = msgsEl.scrollHeight }
+
+  function renderMsgBody(div, msg) {
+    const text = msg.text || ''
+    const body = document.createElement('span')
+    if (text.length > FOLD_AT) {
+      const preview = document.createElement('span')
+      linkifyInto(preview, text.slice(0, FOLD_AT) + '…')
+      const full = document.createElement('span')
+      full.style.display = 'none'
+      linkifyInto(full, text)
+      const btn = document.createElement('span')
+      btn.className = 'foldbtn'; btn.textContent = '展开全文'
+      btn.addEventListener('click', () => {
+        const open = full.style.display === 'block'
+        full.style.display = open ? 'none' : 'block'
+        preview.style.display = open ? 'inline' : 'none'
+        btn.textContent = open ? '展开全文' : '收起'
+      })
+      body.append(preview, full, document.createElement('br'), btn)
+    } else linkifyInto(body, text)
+    div.appendChild(body)
+    for (const a of msg.attachments || []) {
+      if (a.content) {
+        const img = document.createElement('img')
+        img.className = 'att'
+        img.src = 'data:' + (a.mimeType || 'image/png') + ';base64,' + a.content
+        div.appendChild(img)
+      } else {
+        const chip = document.createElement('span')
+        chip.className = 'chip'; chip.textContent = '📎 ' + (a.fileName || '附件')
+        div.appendChild(chip)
+      }
+    }
+    const ts = document.createElement('span')
+    ts.className = 'meta'; ts.textContent = fmtTime(msg.ts)
+    div.appendChild(ts)
+  }
+  function addMsg(msg, stick = true) {
+    if (!msg || !msg.id || seen.has(msg.id)) return
+    seen.add(msg.id)
+    const div = document.createElement('div')
+    div.className = 'msg ' + (msg.role === 'user' ? 'user' : 'assistant')
+    renderMsgBody(div, msg)
+    const wasNear = nearBottom()
+    msgsEl.appendChild(div)
+    if (stick && wasNear) scrollDown()
+  }
+  function setStream(runId, text) {
+    if (!streamEl || streamRunId !== runId) {
+      streamEl = document.createElement('div')
+      streamEl.className = 'msg assistant'
+      streamRunId = runId
+      msgsEl.appendChild(streamEl)
+    }
+    streamEl.textContent = text || '…'
+    if (nearBottom()) scrollDown()
+  }
+  function endStream(runId, finalMsg) {
+    if (streamEl && streamRunId === runId) { streamEl.remove(); streamEl = null; streamRunId = null }
+    if (finalMsg) addMsg(finalMsg)
+  }
+  function renderApprovals(list, canResolve) {
+    approvalsEl.innerHTML = ''
+    for (const a of list || []) {
+      const card = document.createElement('div')
+      card.className = 'approval'
+      const head = document.createElement('div')
+      head.textContent = '⚠️ 命令审批' + (a.host ? '（' + a.host + '）' : '')
+      const cmd = document.createElement('div')
+      cmd.className = 'cmd'; cmd.textContent = a.command || ''
+      const meta = document.createElement('div')
+      let sessLabel = ''
+      if (a.sessionKey) {
+        if (info && a.sessionKey === info.sessionKey) sessLabel = '本会话'
+        else if (a.sessionKey.endsWith(':main')) sessLabel = '主会话'
+        else if (a.sessionKey.includes('heartbeat')) sessLabel = '心跳'
+        else if (a.sessionKey.includes('cron')) sessLabel = '定时任务'
+        else sessLabel = '其他会话'
+      }
+      meta.className = 'meta'; meta.textContent = [sessLabel, a.cwd, fmtTime(a.at)].filter(Boolean).join(' · ')
+      const row = document.createElement('div')
+      row.className = 'row'
+      const mk = (label, decision) => {
+        const b = document.createElement('button')
+        b.type = 'button'; b.className = 'btn small'; b.textContent = label; b.disabled = !canResolve
+        b.addEventListener('click', async () => {
+          row.querySelectorAll('button').forEach((x) => (x.disabled = true))
+          const r = await plugin.request('claw.approve', { id: a.id, decision }, { timeoutMs: 15000 }).catch(() => null)
+          if (!r || !r.ok) row.querySelectorAll('button').forEach((x) => (x.disabled = !canResolve))
+          else card.remove()
+        })
+        return b
+      }
+      row.append(mk('允许一次', 'allow-once'), mk('总是允许', 'allow-always'), mk('拒绝', 'deny'))
+      card.append(head, cmd, meta, row)
+      approvalsEl.appendChild(card)
+    }
+  }
+  function renderProject(ps) {
+    if (!ps || !ps.present || !ps.data) { projEl.className = ''; projEl.textContent = ''; return }
+    const d = ps.data, bits = []
+    if (d.project) bits.push(d.project)
+    if (d.phase) bits.push(d.phase)
+    if (d.current) bits.push('在跑：' + d.current)
+    if (d.blocker) bits.push('卡点：' + d.blocker)
+    if (d.next) bits.push('下一步：' + d.next)
+    if (!bits.length) for (const k of Object.keys(d).slice(0, 4)) bits.push(k + '：' + String(d[k]).slice(0, 60))
+    projEl.textContent = '📋 ' + bits.join(' ｜ ')
+    projEl.title = JSON.stringify(d, null, 1).slice(0, 2000)
+    projEl.className = 'show'
+  }
+
+  // ---------------- info / composer state ----------------
+  let effortLevels = []
+  function levelId(lv) { return typeof lv === 'string' ? lv : (lv && (lv.id || lv.level || lv.value)) || '' }
+  function renderInfo(next) {
+    if (!next) return
+    info = next
+    nameEl.textContent = next.agentName || 'OpenClaw'
+    verEl.textContent = next.version ? 'v' + next.version : ''
+    const gw = next.gateway || {}
+    const on = !!gw.connected
+    dotEl.className = on ? (next.running ? 'busy' : 'on') : ''
+    dotEl.id = 'dot'
+    statusEl.textContent = on ? (next.running ? '正在干活…' : '在线') : (gw.detail || '网关未连接')
+    const parts = []
+    if (next.modelDisplayName || next.model) parts.push(next.modelDisplayName || next.model)
+    if (next.totalTokens != null && next.contextTokens != null) {
+      parts.push(fmtTokens(next.totalTokens) + '/' + fmtTokens(next.contextTokens) + (next.contextPct != null ? ' (' + next.contextPct + '%)' : ''))
+    }
+    usageEl.textContent = parts.join(' · ')
+    // model picker
+    const models = Array.isArray(next.models) ? next.models : []
+    modelPick.innerHTML = ''
+    if (!models.length && next.model) {
+      const o = document.createElement('option')
+      o.value = next.model; o.textContent = next.modelDisplayName || next.model
+      modelPick.appendChild(o)
+    }
+    for (const m of models) {
+      const o = document.createElement('option')
+      o.value = m.id
+      o.textContent = (m.name || m.id) + (m.contextWindow ? ' · ' + fmtCtx(m.contextWindow) : '') + (m.isDefault ? ' · 默认' : '')
+      modelPick.appendChild(o)
+    }
+    if (next.model) modelPick.value = next.model
+    modelPick.disabled = !on
+    // effort slider (continuous 0..(n-1)*100 domain, snaps to a level on
+    // release; while the user is dragging, info refreshes must not touch
+    // the thumb or it snaps back mid-drag)
+    effortLevels = (Array.isArray(next.thinkingLevels) ? next.thinkingLevels : []).map(levelId).filter(Boolean)
+    if (!effortLevels.length && next.thinkingLevel) effortLevels = [next.thinkingLevel]
+    const cur = next.thinkingLevel || 'off'
+    const idx = Math.max(0, effortLevels.indexOf(cur))
+    effortRange.min = '0'
+    effortRange.max = String(Math.max(0, (effortLevels.length - 1) * 100))
+    if (!effortBusy) {
+      effortRange.value = String(idx * 100)
+      effortLabel.textContent = effortLevels.length ? (LEVEL_LABELS[effortLevels[idx]] || effortLevels[idx]) : '—'
+    }
+    effortBtn.textContent = '强度 · ' + (LEVEL_LABELS[cur] || cur)
+    effortBtn.disabled = !on || !effortLevels.length
+    // shield ticks
+    const curMode = next.permissionMode || 'null'
+    shieldMenu.querySelectorAll('.mi').forEach((mi) => {
+      const old = mi.querySelector('.tick'); if (old) old.remove()
+      if (mi.dataset.mode === curMode) {
+        const t = document.createElement('span'); t.className = 'tick'; t.textContent = '✓'
+        mi.appendChild(t)
+      }
+    })
+    shieldBtn.style.opacity = next.permissionMode ? '1' : '.75'
+    shieldBtn.title = '会话权限：' + (next.permissionMode || 'Agent default')
+    // web search ticks
+    const ws = next.toolOverrides && 'webSearch' in next.toolOverrides ? String(next.toolOverrides.webSearch) : 'null'
+    plusMenu.querySelectorAll('.mi[data-act="ws"]').forEach((mi) => {
+      const old = mi.querySelector('.tick'); if (old) old.remove()
+      if (mi.dataset.v === ws) {
+        const t = document.createElement('span'); t.className = 'tick'; t.textContent = '✓'
+        mi.appendChild(t)
+      }
+    })
+    // Approvals are broadcast agent-wide by the gateway, but this panel is
+    // one conversation window: only show approvals that belong to the
+    // session being viewed (or that carry no session attribution at all).
+    // Other sessions' approvals belong to their own windows (console/TUI).
+    const myApprovals = (Array.isArray(next.pendingApprovals) ? next.pendingApprovals : [])
+      .filter((a) => !a.sessionKey || a.sessionKey === next.sessionKey)
+    renderApprovals(myApprovals, gw.approvalsEnabled)
+    renderProject(next.projectStatus)
+  }
+
+  function renderAttachBar() {
+    attachBar.innerHTML = ''
+    attachBar.style.display = pendingImages.length ? 'flex' : 'none'
+    pendingImages.forEach((img, i) => {
+      const wrap = document.createElement('span')
+      wrap.className = 'thumb'
+      const im = document.createElement('img')
+      im.src = 'data:' + img.mimeType + ';base64,' + img.content
+      const x = document.createElement('button')
+      x.type = 'button'; x.textContent = '×'
+      x.addEventListener('click', () => { pendingImages.splice(i, 1); renderAttachBar() })
+      wrap.append(im, x)
+      attachBar.appendChild(wrap)
+    })
+  }
+  async function sendCurrent() {
+    const text = inputEl.value.trim()
+    if (!text && !pendingImages.length) return
+    const attachments = pendingImages
+    pendingImages = []; renderAttachBar()
+    inputEl.value = ''
+    sendEl.disabled = true
+    const r = await plugin.request('claw.send', { text, attachments }, { timeoutMs: 30000 }).catch(() => null)
+    sendEl.disabled = false
+    if (!r || !r.ok) {
+      const div = document.createElement('div')
+      div.className = 'msg assistant'
+      div.textContent = '（发送失败：' + ((r && r.error) || '网关未连接') + '）'
+      msgsEl.appendChild(div); scrollDown()
+    }
+  }
+  sendEl.addEventListener('click', sendCurrent)
+  inputEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendCurrent() } })
+  // Drag the composer's top edge to resize the input: up = taller, down =
+  // shorter, floored at the default one-row height (38px), capped at 320px.
+  const dragBar = $('dragBar')
+  dragBar.addEventListener('pointerdown', (e) => {
+    e.preventDefault()
+    const startY = e.clientY
+    const startH = inputEl.offsetHeight
+    const stick = nearBottom()
+    dragBar.setPointerCapture(e.pointerId)
+    document.body.style.userSelect = 'none'
+    const onMove = (ev) => {
+      const h = Math.min(320, Math.max(38, startH + (startY - ev.clientY)))
+      inputEl.style.height = h + 'px'
+      if (stick) scrollDown()
+    }
+    const onUp = () => {
+      document.body.style.userSelect = ''
+      dragBar.removeEventListener('pointermove', onMove)
+      dragBar.removeEventListener('pointerup', onUp)
+      dragBar.removeEventListener('pointercancel', onUp)
+    }
+    dragBar.addEventListener('pointermove', onMove)
+    dragBar.addEventListener('pointerup', onUp)
+    dragBar.addEventListener('pointercancel', onUp)
+  })
+  fileInput.addEventListener('change', () => {
+    for (const f of fileInput.files || []) {
+      if (pendingImages.length >= 6) break
+      const reader = new FileReader()
+      reader.onload = () => {
+        const s = String(reader.result || '')
+        const comma = s.indexOf(',')
+        pendingImages.push({ mimeType: f.type || 'image/png', fileName: f.name || 'image', content: comma >= 0 ? s.slice(comma + 1) : s })
+        renderAttachBar()
+      }
+      reader.readAsDataURL(f)
+    }
+    fileInput.value = ''
+  })
+  modelPick.addEventListener('change', async () => {
+    if (!modelPick.value) return
+    const r = await plugin.request('claw.setModel', { model: modelPick.value }, { timeoutMs: 20000 }).catch(() => null)
+    if (r && r.info) renderInfo(r.info)
+  })
+
+  // ---------------- popups ----------------
+  const popups = [plusMenu, shieldMenu, effortPop]
+  function closePopups(except) { for (const p of popups) if (p !== except) p.classList.remove('open') }
+  plusBtn.addEventListener('click', (e) => { e.stopPropagation(); const was = plusMenu.classList.contains('open'); closePopups(); if (!was) plusMenu.classList.add('open') })
+  shieldBtn.addEventListener('click', (e) => { e.stopPropagation(); const was = shieldMenu.classList.contains('open'); closePopups(); if (!was) shieldMenu.classList.add('open') })
+  effortBtn.addEventListener('click', (e) => { e.stopPropagation(); const was = effortPop.classList.contains('open'); closePopups(); if (!was) effortPop.classList.add('open') })
+  document.addEventListener('click', (e) => { if (e.target.closest('.popup')) return; closePopups() })
+  plusMenu.addEventListener('click', async (e) => {
+    const mi = e.target.closest('.mi'); if (!mi) return
+    const act = mi.dataset.act
+    if (act === 'attach') { closePopups(); fileInput.click(); return }
+    if (act === 'skills' || act === 'plugins') { closePopups(); switchTab(act); return }
+    if (act === 'ws') {
+      const v = mi.dataset.v === 'null' ? null : mi.dataset.v === 'true'
+      const r = await plugin.request('claw.setWebSearch', { value: v }, { timeoutMs: 15000 }).catch(() => null)
+      if (r && r.info) renderInfo(r.info)
+      else if (r && !r.ok) alert('设置失败：' + r.error)
+      closePopups()
+    }
+  })
+  shieldMenu.addEventListener('click', async (e) => {
+    const mi = e.target.closest('.mi'); if (!mi) return
+    const mode = mi.dataset.mode === 'null' ? null : mi.dataset.mode
+    const r = await plugin.request('claw.setPermission', { mode }, { timeoutMs: 15000 }).catch(() => null)
+    if (r && r.info) renderInfo(r.info)
+    else if (r && !r.ok) alert('设置失败：' + r.error)
+    closePopups()
+  })
+  let effortBusy = false
+  effortRange.addEventListener('pointerdown', () => { effortBusy = true })
+  effortRange.addEventListener('input', () => {
+    const lv = effortLevels[Math.round(Number(effortRange.value) / 100)]
+    if (lv) effortLabel.textContent = LEVEL_LABELS[lv] || lv
+  })
+  effortRange.addEventListener('change', async () => {
+    const idx = Math.round(Number(effortRange.value) / 100)
+    const lv = effortLevels[idx]
+    if (!lv) { effortBusy = false; return }
+    effortRange.value = String(idx * 100)
+    const r = await plugin.request('claw.setThinking', { level: lv }, { timeoutMs: 15000 }).catch(() => null)
+    effortBusy = false
+    if (r && r.info) renderInfo(r.info)
+    else if (r && !r.ok) alert('设置失败：' + r.error)
+  })
+
+  // ---------------- tabs & pages ----------------
+  const loaded = {}
+  function switchTab(tab) {
+    document.querySelectorAll('nav#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab))
+    document.querySelectorAll('main > section').forEach((s) => s.classList.toggle('active', s.id === 'view-' + tab))
+    if (tab === 'sessions' && !loaded.sessions) loadSessions()
+    if (tab === 'usage' && !loaded.usage) loadUsage()
+    if (tab === 'skills' && !loaded.skills) loadSkills()
+    if (tab === 'plugins' && !loaded.plugins) loadPlugins()
+    if (tab === 'cron' && !loaded.cron) loadCron()
+    if (tab === 'more' && !loaded.more) loadMore()
+  }
+  document.querySelectorAll('nav#tabs button').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)))
+
+  function cardEl(title, sub, tagsHtml, actions) {
+    const c = document.createElement('div')
+    c.className = 'card'
+    const t = document.createElement('div')
+    t.className = 't'; t.innerHTML = esc(title) + (tagsHtml || '')
+    c.appendChild(t)
+    if (sub) { const s = document.createElement('div'); s.className = 's'; s.textContent = sub; c.appendChild(s) }
+    if (actions && actions.length) {
+      const row = document.createElement('div'); row.className = 'row'
+      for (const a of actions) {
+        const b = document.createElement('button')
+        b.type = 'button'; b.className = 'btn small' + (a.danger ? ' danger' : '')
+        b.textContent = a.label
+        b.addEventListener('click', () => a.fn(b))
+        row.appendChild(b)
+      }
+      c.appendChild(row)
+    }
+    return c
+  }
+  function twoStep(btn, fn) {
+    if (btn.dataset.armed) { btn.textContent = '…'; fn() }
+    else {
+      btn.dataset.armed = '1'
+      const old = btn.textContent
+      btn.textContent = '确认' + old + '？'
+      setTimeout(() => { btn.dataset.armed = ''; btn.textContent = old }, 3000)
+    }
+  }
+
+  // ---- sessions ----
+  async function loadSessions() {
+    loaded.sessions = true
+    const errEl = $('sessErr'), listEl = $('sessList')
+    errEl.textContent = ''
+    const r = await rpc('sessions.list', {})
+    if (!r.ok) { errEl.textContent = '加载失败：' + r.error; return }
+    const rows = asArray(r.result, ['sessions', 'items', 'rows'])
+    listEl.innerHTML = ''
+    if (!rows.length) { listEl.innerHTML = '<div class="empty">没有会话</div>'; return }
+    const cur = info && info.sessionKey
+    for (const row of rows) {
+      const key = row.key || row.sessionKey || ''
+      const title = row.title || row.name || row.label || key
+      const bits = [row.modelDisplayName || row.model, row.totalTokens != null ? fmtTokens(row.totalTokens) + ' tokens' : '', fmtTime(row.updatedAt || row.lastActiveAt || row.startedAt)].filter(Boolean)
+      const tags = (key === cur ? '<span class="tag green">当前</span>' : '') + (row.running ? '<span class="tag gold">运行中</span>' : '')
+      listEl.appendChild(cardEl(title, bits.join(' · ') + (key && key !== title ? '\n' + key : ''), tags, [
+        { label: '打开', fn: async () => {
+            const rr = await plugin.request('claw.setSession', { key }, { timeoutMs: 20000 }).catch(() => null)
+            if (rr && rr.ok) { if (rr.info) renderInfo(rr.info); switchTab('chat') }
+            else errEl.textContent = '切换失败：' + ((rr && rr.error) || '无响应')
+          } },
+        { label: '删除', danger: true, fn: (b) => twoStep(b, async () => {
+            const rr = await rpc('sessions.delete', { key })
+            if (rr.ok) loadSessions(); else errEl.textContent = '删除失败：' + rr.error
+          }) }
+      ]))
+    }
+  }
+  $('sessRefresh').addEventListener('click', loadSessions)
+  $('sessNew').addEventListener('click', async () => {
+    const r = await rpc('sessions.create', {})
+    if (!r.ok) { $('sessErr').textContent = '新建失败：' + r.error; return }
+    const key = r.result && (r.result.key || r.result.sessionKey || (r.result.session && r.result.session.key))
+    if (key) {
+      const rr = await plugin.request('claw.setSession', { key }, { timeoutMs: 20000 }).catch(() => null)
+      if (rr && rr.ok) { if (rr.info) renderInfo(rr.info); switchTab('chat'); return }
+    }
+    loadSessions()
+  })
+
+  // ---- usage ----
+  async function loadUsage() {
+    loaded.usage = true
+    const errEl = $('usageErr'), body = $('usageBody')
+    errEl.textContent = ''
+    const r = await rpc('usage.status', {})
+    if (!r.ok) { errEl.textContent = '加载失败：' + r.error; return }
+    body.innerHTML = ''
+    const providers = asArray(r.result, ['providers', 'items'])
+    if (providers.length) {
+      for (const p of providers) {
+        const name = p.displayName || p.name || p.provider || p.id || '提供商'
+        const lines = scalars(p, 8)
+        const windows = asArray(p.windows || p.limits || p.usage, [])
+        for (const w of windows) lines.push(...scalars(w, 4))
+        body.appendChild(cardEl(name, lines.join('\n'), p.plan ? '<span class="tag gold">' + esc(p.plan) + '</span>' : ''))
+      }
+    } else {
+      const pre = document.createElement('pre')
+      pre.className = 'dump'; pre.textContent = JSON.stringify(r.result, null, 1).slice(0, 6000)
+      body.appendChild(pre)
+    }
+    const r2 = await rpc('sessions.usage', {})
+    if (r2.ok && r2.result) {
+      const pre = document.createElement('pre')
+      pre.className = 'dump'; pre.textContent = '会话用量汇总\n' + JSON.stringify(r2.result, null, 1).slice(0, 4000)
+      body.appendChild(pre)
+    }
+  }
+  $('usageRefresh').addEventListener('click', loadUsage)
+
+  // ---- skills ----
+  async function loadSkills() {
+    loaded.skills = true
+    const errEl = $('skillsErr'), listEl = $('skillsList')
+    errEl.textContent = ''
+    const r = await rpc('skills.status', {})
+    if (!r.ok) { errEl.textContent = '加载失败：' + r.error; return }
+    const rows = asArray(r.result, ['skills', 'entries', 'items'])
+    listEl.innerHTML = ''
+    if (!rows.length) { listEl.innerHTML = '<div class="empty">没有技能数据</div>'; return }
+    for (const s of rows) {
+      const name = s.name || s.id || s.skillId || '技能'
+      const dis = s.disabled === true || s.enabled === false
+      const tags = dis ? '<span class="tag red">停用</span>' : '<span class="tag green">可用</span>'
+      listEl.appendChild(cardEl(name, s.description || scalars(s, 5).join('\n'), tags))
+    }
+  }
+  $('skillsRefresh').addEventListener('click', loadSkills)
+
+  // ---- plugins ----
+  async function loadPlugins() {
+    loaded.plugins = true
+    const errEl = $('pluginsErr'), listEl = $('pluginsList')
+    errEl.textContent = ''
+    const r = await rpc('plugins.list', {})
+    if (!r.ok) { errEl.textContent = '加载失败：' + r.error; return }
+    const rows = asArray(r.result, ['plugins', 'items'])
+    listEl.innerHTML = ''
+    if (!rows.length) { listEl.innerHTML = '<div class="empty">没有插件数据</div>'; return }
+    for (const p of rows) {
+      const name = p.name || p.id || '插件'
+      const dis = p.enabled === false || p.disabled === true
+      const tags = (p.version ? '<span class="tag">v' + esc(p.version) + '</span>' : '') + (dis ? '<span class="tag red">停用</span>' : '<span class="tag green">启用</span>')
+      listEl.appendChild(cardEl(name, p.description || scalars(p, 5).join('\n'), tags))
+    }
+  }
+  $('pluginsRefresh').addEventListener('click', loadPlugins)
+
+  // ---- cron ----
+  let cronJobs = []
+  async function loadCron() {
+    loaded.cron = true
+    const errEl = $('cronErr'), listEl = $('cronList')
+    errEl.textContent = ''
+    const r = await rpc('cron.list', {})
+    if (!r.ok) { errEl.textContent = '加载失败：' + r.error; return }
+    cronJobs = asArray(r.result, ['jobs', 'items'])
+    listEl.innerHTML = ''
+    if (!cronJobs.length) { listEl.innerHTML = '<div class="empty">没有定时任务</div>'; return }
+    for (const job of cronJobs) {
+      const name = job.name || job.id || '任务'
+      const sched = job.schedule ? (job.schedule.expr || job.schedule.every || JSON.stringify(job.schedule)) : ''
+      const bits = [sched, job.nextRunAt ? '下次 ' + fmtTime(job.nextRunAt) : '', job.lastRunStatus ? '上次 ' + job.lastRunStatus : ''].filter(Boolean)
+      const tags = job.enabled === false ? '<span class="tag red">停用</span>' : '<span class="tag green">启用</span>'
+      listEl.appendChild(cardEl(name, bits.join(' · '), tags, [
+        { label: job.enabled === false ? '启用' : '停用', fn: async (b) => {
+            b.textContent = '…'
+            const params = { id: job.id, patch: { enabled: job.enabled === false } }
+            if (job.configRevision) params.expectedConfigRevision = job.configRevision
+            const rr = await rpc('cron.update', params)
+            if (rr.ok) loadCron(); else { errEl.textContent = '更新失败：' + rr.error; b.textContent = '重试' }
+          } },
+        { label: '立即运行', fn: async (b) => {
+            b.textContent = '…'
+            const rr = await rpc('cron.run', { id: job.id, mode: 'force' })
+            b.textContent = rr.ok ? '已触发' : '失败'
+            if (!rr.ok) errEl.textContent = '运行失败：' + rr.error
+          } },
+        { label: '运行记录', fn: async () => loadCronRuns(job) },
+        { label: '删除', danger: true, fn: (b) => twoStep(b, async () => {
+            const rr = await rpc('cron.remove', { id: job.id })
+            if (rr.ok) loadCron(); else errEl.textContent = '删除失败：' + rr.error
+          }) }
+      ]))
+    }
+  }
+  async function loadCronRuns(job) {
+    const box = $('cronRuns')
+    box.innerHTML = '<div class="empty">加载运行记录…</div>'
+    const r = await rpc('cron.runs', { view: 'summary', scope: 'job', id: job.id, limit: 15 })
+    if (!r.ok) { box.innerHTML = '<div class="err">运行记录失败：' + esc(r.error) + '</div>'; return }
+    const rows = asArray(r.result, ['runs', 'items', 'entries'])
+    if (!rows.length) { box.innerHTML = '<div class="empty">「' + esc(job.name || job.id) + '」暂无运行记录</div>'; return }
+    box.innerHTML = ''
+    const head = document.createElement('div')
+    head.className = 'secttl'; head.textContent = '运行记录 · ' + (job.name || job.id)
+    box.appendChild(head)
+    for (const run of rows) {
+      const bits = [run.status || run.state || '', fmtTime(run.startedAt || run.runAt || run.ts || run.createdAt), run.durationMs ? Math.round(run.durationMs / 1000) + 's' : '', run.error || ''].filter(Boolean)
+      box.appendChild(cardEl(bits[0] || '运行', bits.slice(1).join(' · ') + (run.summary ? '\n' + String(run.summary).slice(0, 300) : ''), ''))
+    }
+  }
+  $('cronRefresh').addEventListener('click', loadCron)
+  $('cronNewBtn').addEventListener('click', () => $('cronForm').classList.toggle('open'))
+  $('cfCancel').addEventListener('click', () => $('cronForm').classList.remove('open'))
+  $('cronForm').addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const name = $('cfName').value.trim(), expr = $('cfExpr').value.trim(), message = $('cfMsg').value.trim()
+    const errEl = $('cfErr')
+    if (!expr || !message) { errEl.textContent = '表达式和内容都要填'; return }
+    errEl.textContent = ''
+    const r = await rpc('cron.add', {
+      name: name || undefined,
+      schedule: { kind: 'cron', expr },
+      payload: { kind: 'agentTurn', message },
+      sessionTarget: 'isolated',
+      enabled: true
+    })
+    if (!r.ok) { errEl.textContent = '创建失败：' + r.error; return }
+    $('cronForm').classList.remove('open')
+    $('cfName').value = ''; $('cfExpr').value = ''; $('cfMsg').value = ''
+    loadCron()
+  })
+
+  // ---- more ----
+  function renderCfgValue(parent, key, value) {
+    const det = document.createElement('details')
+    det.className = 'cfg'
+    const sum = document.createElement('summary')
+    sum.textContent = key
+    det.appendChild(sum)
+    const inner = document.createElement('div')
+    inner.className = 'inner'
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      for (const [k, v] of Object.entries(value)) renderCfgValue(inner, k, v)
+    } else {
+      const pre = document.createElement('pre')
+      pre.className = 'dump'
+      pre.textContent = (Array.isArray(value) ? JSON.stringify(value, null, 1) : String(value)).slice(0, 3000)
+      inner.appendChild(pre)
+    }
+    det.appendChild(inner)
+    parent.appendChild(det)
+  }
+  async function loadMore() {
+    loaded.more = true
+    // channels
+    const rc = await rpc('channels.status', {})
+    if (!rc.ok) $('chanErr').textContent = '加载失败：' + rc.error
+    else {
+      const box = $('chanList'); box.innerHTML = ''
+      const chans = rc.result && (rc.result.channels || rc.result)
+      const entries = Array.isArray(chans) ? chans.map((c, i) => [String(c.id || c.name || i), c]) : Object.entries(chans || {})
+      if (!entries.length) box.innerHTML = '<div class="empty">没有频道</div>'
+      for (const [name, c] of entries) {
+        const on = c && (c.connected === true || c.running === true || c.state === 'connected')
+        box.appendChild(cardEl(name, scalars(c, 6).join('\n'), on ? '<span class="tag green">已连接</span>' : '<span class="tag">未连接</span>'))
+      }
+    }
+    // agents
+    const ra = await rpc('agents.list', {})
+    if (!ra.ok) $('agentErr').textContent = '加载失败：' + ra.error
+    else {
+      const box = $('agentList'); box.innerHTML = ''
+      const rows = asArray(ra.result, ['agents', 'items'])
+      if (!rows.length) box.innerHTML = '<div class="empty">没有智能体数据</div>'
+      for (const a of rows) {
+        const tags = (a.isDefault || a.default) ? '<span class="tag gold">默认</span>' : ''
+        box.appendChild(cardEl(a.name || a.id || '智能体', scalars(a, 6).join('\n'), tags))
+      }
+    }
+    // activity = recent sessions
+    const rs = await rpc('sessions.list', {})
+    if (rs.ok) {
+      const box = $('actList'); box.innerHTML = ''
+      const rows = asArray(rs.result, ['sessions', 'items', 'rows'])
+        .slice().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 12)
+      if (!rows.length) box.innerHTML = '<div class="empty">暂无活动</div>'
+      for (const row of rows) {
+        const bits = [row.modelDisplayName || row.model, row.totalTokens != null ? fmtTokens(row.totalTokens) + ' tokens' : '', fmtTime(row.updatedAt || row.lastActiveAt)].filter(Boolean)
+        box.appendChild(cardEl(row.title || row.name || row.key || '会话', bits.join(' · '), ''))
+      }
+    }
+    // config (worker redacts secrets)
+    const rg = await rpc('config.get', {})
+    if (!rg.ok) $('cfgErr').textContent = '加载失败：' + rg.error
+    else {
+      const box = $('cfgBody'); box.innerHTML = ''
+      const cfg = rg.result && (rg.result.config || rg.result)
+      if (cfg && typeof cfg === 'object') for (const [k, v] of Object.entries(cfg)) renderCfgValue(box, k, v)
+      else box.innerHTML = '<div class="empty">没有配置数据</div>'
+    }
+  }
+  $('logRefresh').addEventListener('click', async () => {
+    const r = await rpc('logs.tail', { lines: 120 })
+    if (!r.ok) { $('logErr').textContent = '加载失败：' + r.error; return }
+    $('logErr').textContent = ''
+    const res = r.result || {}
+    $('logBody').textContent = (typeof res === 'string' ? res : res.text || (Array.isArray(res.lines) ? res.lines.join('\n') : JSON.stringify(res, null, 1))).slice(0, 12000)
+  })
+
+  // ---------------- wiring ----------------
+  async function refresh() {
+    const next = await plugin.request('claw.info', {}, { timeoutMs: 10000 }).catch(() => null)
+    if (next) renderInfo(next)
+    const h = await plugin.request('claw.history', {}, { timeoutMs: 10000 }).catch(() => null)
+    if (h && Array.isArray(h.messages)) for (const m of h.messages) addMsg(m, false)
+    scrollDown()
+  }
+  plugin.on('claw.message', (msg) => addMsg(msg))
+  plugin.on('claw.stream', (s) => { if (s) setStream(s.runId, s.text) })
+  plugin.on('claw.streamEnd', (s) => { if (s) endStream(s.runId, s.message) })
+  plugin.on('claw.info', (next) => renderInfo(next))
+  plugin.on('claw.approval', () => refresh())
+  plugin.on('claw.status', () => refresh())
+  plugin.on('claw.history', (h) => {
+    if (h && Array.isArray(h.messages)) {
+      seen.clear()
+      msgsEl.innerHTML = ''
+      streamEl = null; streamRunId = null
+      for (const m of h.messages) addMsg(m, false)
+      scrollDown()
+    }
+  })
+  refresh()
+  setInterval(refresh, 5000)
+</script>
+</body>
+</html>
