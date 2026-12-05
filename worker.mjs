@@ -81,7 +81,7 @@ const PROJECT_STATUS_FILE =
   path.join(os.homedir(), '.openclaw', 'workspace', 'project-status.json')
 
 const RPC_TIMEOUT_MS = 30000
-const MAX_MESSAGES = 300
+const MAX_MESSAGES = 600
 
 function wlog(line) {
   try {
@@ -429,6 +429,7 @@ const session = {
   streams: new Map(), // runId -> { text }
   activeRuns: new Set(),
   runActivity: new Map(), // runId -> last activity ts (for stale-run sweep)
+  runStats: new Map(), // runId -> { startedAt, outputTokens } for the run footer
   optimistic: [] // { id, text, at } user messages we posted before their echo
 }
 
@@ -824,6 +825,54 @@ function textFromContent(m) {
   return ''
 }
 
+// Tool-call parts of an assistant segment, rendered as muted process rows
+// (official Control UI shows the full process: narration segments stay,
+// each tool call is a chip line). Labels mirror the official wording.
+const TOOL_LABELS = {
+  exec: '已运行命令',
+  process: '已运行脚本',
+  wait: '已等待',
+  read: '已读文件',
+  write: '已写文件',
+  edit: '已改文件',
+  apply_patch: '已改文件',
+  web_search: '已联网搜索',
+  web_fetch: '已抓取网页',
+  browser: '已操作浏览器',
+  message: '已发消息',
+  sessions_send: '已发消息',
+  cron: '已操作定时任务',
+  memory_search: '已查记忆',
+  memory_get: '已读记忆'
+}
+function toolsFromContent(m) {
+  const parts = Array.isArray(m?.content) ? m.content : Array.isArray(m?.parts) ? m.parts : null
+  if (!parts) return undefined
+  const out = []
+  for (const p of parts) {
+    if (!p || typeof p !== 'object') continue
+    const t = String(p.type || '')
+    if (t !== 'toolCall' && t !== 'tool_use' && t !== 'toolcall') continue
+    const name = String(p.name || p.toolName || 'tool').slice(0, 60)
+    // Expandable detail for the panel's tool rows: the command itself for
+    // exec-like calls, otherwise the arguments as JSON. Capped so history
+    // payloads stay small.
+    let detail = ''
+    const args = p.arguments ?? p.args ?? p.input
+    if (args && typeof args === 'object') {
+      detail = typeof args.command === 'string' ? args.command : JSON.stringify(args, null, 1)
+    } else if (typeof args === 'string') detail = args
+    out.push({
+      id: String(p.id || `${name}-${out.length}`),
+      name,
+      label: TOOL_LABELS[name] || `已运行 ${name}`,
+      detail: detail.slice(0, 3000)
+    })
+    if (out.length >= 12) break
+  }
+  return out.length ? out : undefined
+}
+
 function attachmentsFromMessage(m) {
   const src = Array.isArray(m?.attachments) ? m.attachments : []
   const out = []
@@ -844,20 +893,22 @@ function normalizeTs(v) {
 
 function normalizeMessage(m, fallbackId) {
   if (!m || typeof m !== 'object') return null
-  // Session history mixes conversation with machinery: tool-result entries,
-  // tool-call-only assistant turns, system injections. None of those are
-  // chat messages; the official UI folds them into tool cards. Skip them so
-  // the panel shows only the actual conversation.
+  // Full-process rendering (user request 2026-12-05, matching the official
+  // Control UI): interim narration segments stay as their own messages and
+  // tool calls render as muted chip rows. Tool RESULT bodies and system
+  // injections still stay out — the chip already marks the call.
   const rawRole = String(m.role || m.sender || '').toLowerCase()
   if (rawRole.includes('tool') || rawRole === 'system') return null
   if (m.toolCallId || m.tool_call_id || m.isToolResult) return null
   const text = textFromContent(m)
   const atts = attachmentsFromMessage(m)
-  if (!text.trim() && !atts) return null
+  const tools = toolsFromContent(m)
+  if (!text.trim() && !atts && !tools) return null
   const role = m.role === 'user' || m.role === 'human' ? 'user' : 'assistant'
   const id = String(m.id || m.messageId || fallbackId || `m-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
   const msg = { id, role, text, ts: normalizeTs(m.timestamp ?? m.ts ?? m.createdAt) }
   if (atts) msg.attachments = atts
+  if (tools) msg.tools = tools
   return msg
 }
 
@@ -895,9 +946,17 @@ function finalizeStream(runId, finalMessage) {
   session.streams.delete(runId)
   session.activeRuns.delete(runId)
   session.runActivity.delete(runId)
+  const stats = session.runStats.get(runId)
+  session.runStats.delete(runId)
   let msg = finalMessage ? normalizeMessage(finalMessage, `run-${runId}`) : null
   if (!msg && stream && stream.text) {
     msg = { id: `run-${runId}`, role: 'assistant', text: stream.text, ts: Date.now() }
+  }
+  if (msg && stats && (stats.outputTokens > 0 || stats.startedAt)) {
+    msg.stats = {
+      outputTokens: stats.outputTokens || 0,
+      durationMs: stats.startedAt ? Math.max(0, Date.now() - stats.startedAt) : 0
+    }
   }
   if (msg) upsertMessage(msg)
   postToPanels('claw.streamEnd', { runId, message: msg || null })
@@ -913,6 +972,7 @@ function handleGatewayEvent(event, payload) {
       if (state === 'delta') {
         session.activeRuns.add(runId)
         session.runActivity.set(runId, Date.now())
+        if (!session.runStats.has(runId)) session.runStats.set(runId, { startedAt: Date.now(), outputTokens: 0 })
         let s = session.streams.get(runId)
         if (!s) {
           s = { text: '' }
@@ -958,18 +1018,32 @@ function handleGatewayEvent(event, payload) {
       if (!runId) return
       const evKey = payload.sessionKey || payload.data?.sessionKey || null
       if (evKey && evKey !== SESSION_KEY) return
+      if (payload.stream === 'usage') {
+        // Per-run output tokens for the footer line (official UI parity).
+        const n = Number(payload.data?.outputTokens)
+        if (Number.isFinite(n) && n > 0 && (session.activeRuns.has(runId) || session.streams.has(runId) || evKey === SESSION_KEY)) {
+          const st = session.runStats.get(runId) || { startedAt: 0, outputTokens: 0 }
+          st.outputTokens = Math.max(st.outputTokens, n)
+          session.runStats.set(runId, st)
+        }
+        return
+      }
       if (payload.stream === 'lifecycle') {
         const phase = String(payload.phase || payload.data?.phase || '')
         if (phase === 'start') {
           if (evKey === SESSION_KEY || session.activeRuns.has(runId) || session.streams.has(runId)) {
             session.activeRuns.add(runId)
             session.runActivity.set(runId, Date.now())
+            if (!session.runStats.has(runId)) session.runStats.set(runId, { startedAt: Date.now(), outputTokens: 0 })
             pushInfo()
           }
         } else if (phase === 'end' || phase === 'error' || phase === 'finishing') {
           session.runActivity.delete(runId)
           if (session.streams.has(runId)) finalizeStream(runId, null)
-          else if (session.activeRuns.delete(runId)) pushInfo()
+          else {
+            session.runStats.delete(runId)
+            if (session.activeRuns.delete(runId)) pushInfo()
+          }
         }
       }
       return

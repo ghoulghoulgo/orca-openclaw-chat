@@ -68,6 +68,11 @@
   .foldbtn { color: var(--link); cursor: pointer; font-size: 12.5px; display: inline-block; margin-top: 4px; }
   .msg.user .foldbtn { color: #cfe2ff; }
   .chip { display: inline-block; background: rgba(127,127,140,.25); border-radius: 6px; padding: 2px 7px; font-size: 12px; margin-top: 4px; }
+  .toolrow { display: block; align-self: flex-start; font-size: 12px; color: var(--muted); padding: 1px 4px; cursor: pointer; user-select: none; }
+  .toolrow:hover { color: var(--fg); }
+  .tooldetail { align-self: flex-start; max-width: 97%; font-size: 11px; color: var(--muted); background: rgba(127,127,140,.14); border-radius: 8px; padding: 6px 9px; white-space: pre-wrap; word-break: break-word; font-family: ui-monospace, Consolas, monospace; }
+  .runstats { display: block; font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .streamline { align-self: flex-start; font-size: 12px; color: var(--muted); padding: 2px 4px; }
   .approval { margin: 8px 12px 0; padding: 8px 10px; border: 1px solid var(--card-line); background: var(--card); border-radius: 12px; font-size: 12px; }
   .approval .cmd { font-family: Consolas, monospace; word-break: break-all; margin: 4px 0; }
   .approval .meta { color: var(--muted); }
@@ -344,7 +349,22 @@
       })
       body.append(preview, full, document.createElement('br'), btn)
     } else linkifyInto(body, text)
-    div.appendChild(body)
+    if (text) div.appendChild(body)
+    if (msg.stats && (msg.stats.outputTokens || msg.stats.durationMs)) {
+      const st = document.createElement('span')
+      st.className = 'runstats'
+      const parts = []
+      if (msg.stats.outputTokens) {
+        const n = msg.stats.outputTokens
+        parts.push((n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n)) + ' 个输出词元')
+      }
+      if (msg.stats.durationMs) {
+        const s = Math.round(msg.stats.durationMs / 1000)
+        parts.push(s >= 60 ? Math.floor(s / 60) + '分' + (s % 60) + '秒' : s + '秒')
+      }
+      st.textContent = parts.join(' · ')
+      div.appendChild(st)
+    }
     for (const a of msg.attachments || []) {
       if (a.content) {
         const img = document.createElement('img')
@@ -361,24 +381,50 @@
     ts.className = 'meta'; ts.textContent = fmtTime(msg.ts)
     div.appendChild(ts)
   }
+  function addToolRow(t) {
+    const row = document.createElement('div')
+    row.className = 'toolrow'
+    const label = '⌘ ' + (t.label || t.name || '已运行工具')
+    row.textContent = label + (t.detail ? ' ▸' : '')
+    if (t.detail) {
+      let detailEl = null
+      row.addEventListener('click', () => {
+        if (detailEl) { detailEl.remove(); detailEl = null; row.textContent = label + ' ▸'; return }
+        detailEl = document.createElement('div')
+        detailEl.className = 'tooldetail'
+        detailEl.textContent = t.detail
+        row.after(detailEl)
+        row.textContent = label + ' ▾'
+      })
+    }
+    msgsEl.appendChild(row)
+  }
   function addMsg(msg, stick = true) {
     if (!msg || !msg.id || seen.has(msg.id)) return
     seen.add(msg.id)
-    const div = document.createElement('div')
-    div.className = 'msg ' + (msg.role === 'user' ? 'user' : 'assistant')
-    renderMsgBody(div, msg)
     const wasNear = nearBottom()
-    msgsEl.appendChild(div)
+    const hasBody = !!(msg.text && msg.text.trim()) || (msg.attachments && msg.attachments.length) || msg.stats
+    if (hasBody) {
+      const div = document.createElement('div')
+      div.className = 'msg ' + (msg.role === 'user' ? 'user' : 'assistant')
+      renderMsgBody(div, msg)
+      msgsEl.appendChild(div)
+    }
+    // Tool calls render as small muted lines under the segment (official
+    // Control UI style), never as bubbles of their own.
+    for (const t of msg.tools || []) addToolRow(t)
     if (stick && wasNear) scrollDown()
   }
   function setStream(runId, text) {
     if (!streamEl || streamRunId !== runId) {
       streamEl = document.createElement('div')
-      streamEl.className = 'msg assistant'
       streamRunId = runId
       msgsEl.appendChild(streamEl)
     }
-    streamEl.textContent = text || '…'
+    // Empty segment (tool execution gap) = small status line; once text
+    // flows it becomes a normal narration bubble.
+    streamEl.className = text ? 'msg assistant' : 'streamline'
+    streamEl.textContent = text || '正在干活…'
     if (nearBottom()) scrollDown()
   }
   function endStream(runId, finalMsg) {
