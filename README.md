@@ -35,7 +35,7 @@ orca plugin install ghoulghoulgo/orca-openclaw-chat@v0.2.20
 # re-run the exact command Orca prints with its --approve fingerprint
 ```
 
-Or in the UI: Orca → Settings → Plugins → Install plugin → Git repository, and paste this repository's URL: `https://github.com/ghoulghoulgo/orca-openclaw-chat`.
+Or in the UI: Orca → Settings → Plugins → **Add plugin → From a Git URL…**, enter `https://github.com/ghoulghoulgo/orca-openclaw-chat#v0.2.20` and approve it.
 
 The plugin runs as a `trusted-worker` (it executes locally with your user privileges). Orca installs Git plugins by **version tag**, so every release of this repository carries a `v*` tag.
 
