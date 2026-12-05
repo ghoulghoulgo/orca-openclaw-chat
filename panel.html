@@ -64,7 +64,10 @@
   .msg.user .meta { color: rgba(255,255,255,.75); }
   .msg a { color: var(--link); }
   .msg.user a { color: #cfe2ff; }
-  .msg img.att { max-width: 220px; border-radius: 8px; display: block; margin-top: 4px; }
+  .msg img.att { max-width: 220px; border-radius: 8px; display: block; margin-top: 4px; cursor: zoom-in; }
+  #lightbox { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.82); z-index: 99; align-items: center; justify-content: center; cursor: zoom-out; }
+  #lightbox.open { display: flex; }
+  #lightbox img { max-width: 96%; max-height: 96%; border-radius: 8px; }
   .foldbtn { color: var(--link); cursor: pointer; font-size: 12.5px; display: inline-block; margin-top: 4px; }
   .msg.user .foldbtn { color: #cfe2ff; }
   .chip { display: inline-block; background: rgba(127,127,140,.25); border-radius: 6px; padding: 2px 7px; font-size: 12px; margin-top: 4px; }
@@ -85,7 +88,7 @@
   footer { border-top: 1px solid var(--line); padding: 8px 10px; position: relative; flex: none; }
   #attachBar { display: none; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
   #attachBar .thumb { position: relative; }
-  #attachBar img { height: 44px; border-radius: 6px; }
+  #attachBar img { width: 46px; height: 46px; object-fit: cover; border-radius: 6px; display: block; cursor: zoom-in; }
   #attachBar .thumb button { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border-radius: 50%; background: var(--bad); color: #fff; border: none; cursor: pointer; font-size: 11px; line-height: 1; }
   #toolbar { display: flex; align-items: center; gap: 7px; margin-bottom: 3px; flex-wrap: nowrap; }
   #toolbar button { background: var(--btn); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; height: 32px; cursor: pointer; font-size: 13px; padding: 0 9px; font-family: inherit; white-space: nowrap; flex: none; }
@@ -370,6 +373,8 @@
         const img = document.createElement('img')
         img.className = 'att'
         img.src = 'data:' + (a.mimeType || 'image/png') + ';base64,' + a.content
+        img.title = '点击放大'
+        img.addEventListener('click', () => openLightbox(img.src))
         div.appendChild(img)
       } else {
         const chip = document.createElement('span')
@@ -574,6 +579,20 @@
     renderProject(next.projectStatus)
   }
 
+  // Click any image (pending thumbnail or message attachment) to enlarge.
+  let lightboxEl = null
+  function openLightbox(src) {
+    if (!lightboxEl) {
+      lightboxEl = document.createElement('div')
+      lightboxEl.id = 'lightbox'
+      lightboxEl.innerHTML = '<img alt="">'
+      lightboxEl.addEventListener('click', () => lightboxEl.classList.remove('open'))
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') lightboxEl.classList.remove('open') })
+      document.body.appendChild(lightboxEl)
+    }
+    lightboxEl.querySelector('img').src = src
+    lightboxEl.classList.add('open')
+  }
   function renderAttachBar() {
     attachBar.innerHTML = ''
     attachBar.style.display = pendingImages.length ? 'flex' : 'none'
@@ -582,6 +601,8 @@
       wrap.className = 'thumb'
       const im = document.createElement('img')
       im.src = 'data:' + img.mimeType + ';base64,' + img.content
+      im.title = '点击放大'
+      im.addEventListener('click', () => openLightbox(im.src))
       const x = document.createElement('button')
       x.type = 'button'; x.textContent = '×'
       x.addEventListener('click', () => { pendingImages.splice(i, 1); renderAttachBar() })
@@ -632,19 +653,34 @@
     dragBar.addEventListener('pointerup', onUp)
     dragBar.addEventListener('pointercancel', onUp)
   })
-  fileInput.addEventListener('change', () => {
-    for (const f of fileInput.files || []) {
-      if (pendingImages.length >= 6) break
-      const reader = new FileReader()
-      reader.onload = () => {
-        const s = String(reader.result || '')
-        const comma = s.indexOf(',')
-        pendingImages.push({ mimeType: f.type || 'image/png', fileName: f.name || 'image', content: comma >= 0 ? s.slice(comma + 1) : s })
-        renderAttachBar()
-      }
-      reader.readAsDataURL(f)
+  function addImageFile(f) {
+    if (!f || pendingImages.length >= 6) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      const s = String(reader.result || '')
+      const comma = s.indexOf(',')
+      pendingImages.push({ mimeType: f.type || 'image/png', fileName: f.name || 'image.png', content: comma >= 0 ? s.slice(comma + 1) : s })
+      renderAttachBar()
     }
+    reader.readAsDataURL(f)
+  }
+  fileInput.addEventListener('change', () => {
+    for (const f of fileInput.files || []) addImageFile(f)
     fileInput.value = ''
+  })
+  // Paste images anywhere in the panel (Ctrl+V screenshot etc.), same as
+  // the Muse Chat panel: up to 6 pending, thumbnails above the composer.
+  document.addEventListener('paste', (e) => {
+    const items = (e.clipboardData && e.clipboardData.items) || []
+    let took = false
+    for (const it of items) {
+      if (it.type && it.type.startsWith('image/')) {
+        if (!took) e.preventDefault()
+        took = true
+        const f = it.getAsFile()
+        if (f) addImageFile(f)
+      }
+    }
   })
   modelPick.addEventListener('change', async () => {
     if (!modelPick.value) return
@@ -1005,30 +1041,46 @@
   })
 
   // ---------------- wiring ----------------
-  async function refresh() {
+  // Merge history into the list without a rebuild. Safe mid-stream: new
+  // narration segments and tool rows appear as the run progresses (full
+  // process, like the official UI), and the stream line stays last.
+  function mergeHistory(messages) {
     const wasNear = nearBottom()
-    const next = await plugin.request('claw.info', {}, { timeoutMs: 10000 }).catch(() => null)
-    if (next) renderInfo(next)
-    if (streamEl || streamRunId) return
-    const h = await plugin.request('claw.history', {}, { timeoutMs: 10000 }).catch(() => null)
-    if (h && Array.isArray(h.messages)) for (const m of h.messages) addMsg(m, false)
-    // Only follow to the bottom if the user was already there — the 5s
-    // sync used to scrollDown() unconditionally and yanked anyone reading
-    // history back to the latest message (user report 2026-12-05).
+    const streamText = streamEl && streamEl.className.includes('msg') ? streamEl.textContent : ''
+    for (const m of messages) {
+      const isNew = m && m.id && !seen.has(m.id)
+      addMsg(m, false)
+      // The segment just landed in history; don't show it twice.
+      if (isNew && streamText && m.role === 'assistant' && m.text && m.text.trim() === streamText.trim()) {
+        streamEl.className = 'streamline'
+        streamEl.textContent = '正在干活…'
+      }
+    }
+    if (streamEl) msgsEl.appendChild(streamEl)
     if (wasNear) scrollDown()
   }
-  plugin.on('claw.message', (msg) => addMsg(msg))
+  async function refresh() {
+    const next = await plugin.request('claw.info', {}, { timeoutMs: 10000 }).catch(() => null)
+    if (next) renderInfo(next)
+    const h = await plugin.request('claw.history', {}, { timeoutMs: 10000 }).catch(() => null)
+    if (h && Array.isArray(h.messages)) mergeHistory(h.messages)
+  }
+  plugin.on('claw.message', (msg) => {
+    addMsg(msg)
+    if (streamEl) msgsEl.appendChild(streamEl)
+  })
   plugin.on('claw.stream', (s) => { if (s) setStream(s.runId, s.text) })
   plugin.on('claw.streamEnd', (s) => { if (s) endStream(s.runId, s.message) })
   plugin.on('claw.info', (next) => renderInfo(next))
   plugin.on('claw.approval', () => refresh())
   plugin.on('claw.status', () => refresh())
   plugin.on('claw.history', (h) => {
-    // While a reply is streaming, a full history re-render would wipe the
-    // streaming bubble and rebuild the whole list (the panel pulls history
-    // every 5s as a fallback) — the reply then looks frozen until it ends.
-    // Skip the re-render mid-stream; streamEnd + the next sync catch up.
-    if (streamEl || streamRunId) return
+    // Mid-stream: merge only (segments/tool rows appear live); a full
+    // rebuild would wipe the streaming bubble.
+    if (streamEl || streamRunId) {
+      if (h && Array.isArray(h.messages)) mergeHistory(h.messages)
+      return
+    }
     if (h && Array.isArray(h.messages)) {
       const wasNear = nearBottom()
       const prevTop = msgsEl.scrollTop

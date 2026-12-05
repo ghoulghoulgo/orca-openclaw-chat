@@ -975,14 +975,32 @@ function handleGatewayEvent(event, payload) {
         if (!session.runStats.has(runId)) session.runStats.set(runId, { startedAt: Date.now(), outputTokens: 0 })
         let s = session.streams.get(runId)
         if (!s) {
-          s = { text: '' }
+          s = { text: '', seg: 0, tool: 0 }
           session.streams.set(runId, s)
         }
+        // Segment boundary: a replace whose text does not extend the
+        // current segment means the previous narration segment finished
+        // (tool execution follows). Emit it as its own message so the
+        // process shows live, like the official UI; history dedup in
+        // applyHistory removes the live copy once the transcript lands.
+        const emitSegment = () => {
+          if (!s.text.trim()) return
+          s.seg += 1
+          upsertMessage({ id: `run-${runId}-seg-${s.seg}`, role: 'assistant', text: s.text, ts: Date.now() })
+        }
         if (typeof payload.deltaText === 'string') {
-          s.text = payload.replace ? payload.deltaText : s.text + payload.deltaText
+          if (payload.replace) {
+            if (s.text && !payload.deltaText.startsWith(s.text)) emitSegment()
+            s.text = payload.deltaText
+          } else {
+            s.text = s.text + payload.deltaText
+          }
         } else if (payload.message) {
           const t = textFromContent(payload.message)
-          if (t) s.text = t
+          if (t) {
+            if (s.text && !t.startsWith(s.text)) emitSegment()
+            s.text = t
+          }
         }
         postToPanels('claw.stream', { runId, text: s.text })
         return
@@ -1025,6 +1043,40 @@ function handleGatewayEvent(event, payload) {
           const st = session.runStats.get(runId) || { startedAt: 0, outputTokens: 0 }
           st.outputTokens = Math.max(st.outputTokens, n)
           session.runStats.set(runId, st)
+        }
+        return
+      }
+      if (payload.stream === 'tool') {
+        // Live tool rows (official UI renders tool cards from agent events).
+        if (!session._toolShapeLogged) {
+          session._toolShapeLogged = true
+          wlog(`agent tool event shape: ${JSON.stringify(payload).slice(0, 600)}`)
+        }
+        const d = payload.data || {}
+        const phase = String(d.phase || d.status || payload.phase || '')
+        const name = String(d.name || d.toolName || d.tool || payload.name || '')
+        if (name && (!phase || /start|call|begin|running/i.test(phase))) {
+          let s = session.streams.get(runId)
+          if (!s) { s = { text: '', seg: 0, tool: 0 }; session.streams.set(runId, s) }
+          // Flush pending narration before the tool row, preserving order.
+          if (s.text.trim()) {
+            s.seg += 1
+            upsertMessage({ id: `run-${runId}-seg-${s.seg}`, role: 'assistant', text: s.text, ts: Date.now() })
+            s.text = ''
+            postToPanels('claw.stream', { runId, text: '' })
+          }
+          s.tool += 1
+          const args = d.arguments ?? d.args ?? d.input
+          let detail = ''
+          if (args && typeof args === 'object') detail = typeof args.command === 'string' ? args.command : JSON.stringify(args, null, 1)
+          else if (typeof args === 'string') detail = args
+          upsertMessage({
+            id: `run-${runId}-tool-${s.tool}`,
+            role: 'assistant',
+            text: '',
+            ts: Date.now(),
+            tools: [{ id: `live-${runId}-${s.tool}`, name, label: TOOL_LABELS[name] || `已运行 ${name}`, detail: detail.slice(0, 3000) }]
+          })
         }
         return
       }
@@ -1159,6 +1211,23 @@ function applyHistory(payload) {
       }
     } else {
       for (const m of list) upsertMessage(normalizeMessage(m), false)
+    }
+    // Drop live-captured segment/tool messages once the transcript carries
+    // the same content (matched by text / tool label), avoiding doubles.
+    const liveRe = /-(seg|tool)-\d+$/
+    if (session.messages.some((m) => liveRe.test(m.id))) {
+      const texts = new Set(session.messages.filter((m) => !liveRe.test(m.id) && m.text).map((m) => m.text.trim()))
+      const labels = new Set()
+      for (const m of session.messages) {
+        if (liveRe.test(m.id)) continue
+        for (const t of m.tools || []) labels.add(t.label)
+      }
+      session.messages = session.messages.filter((m) => {
+        if (!liveRe.test(m.id)) return true
+        if (m.text && texts.has(m.text.trim())) return false
+        if ((m.tools || []).length && m.tools.every((t) => labels.has(t.label))) return false
+        return true
+      })
     }
     postToPanels('claw.history', { messages: session.messages })
   }
@@ -1515,6 +1584,12 @@ export default async function activate(orca) {
   setInterval(() => {
     if (gw.connected) refreshSessionInfo().catch(() => {})
   }, 30000)
+  // While a run is active, pull history deltas so completed narration
+  // segments and tool rows reach the panel live (full-process view),
+  // instead of only appearing when the run ends.
+  setInterval(() => {
+    if (gw.connected && session.activeRuns.size) catchUpHistory().catch(() => {})
+  }, 4000)
   // Stale-run sweep: a run with no chat/lifecycle activity for 20 minutes is
   // treated as finished for display purposes (its end event was missed or
   // the run died silently). Prevents a leaked runId from pinning the header

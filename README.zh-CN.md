@@ -26,13 +26,24 @@
 - Orca ≥ 1.4.246，已开启插件。
 - 本机运行着 OpenClaw 网关（2026.12.x），监听 `127.0.0.1:18789`，且已配置至少一个智能体。
 
-## 安装（开发文件夹方式）
+## 安装
 
-1. 从 Releases 下载 `openclaw-chat-vX.Y.Z.zip`，解压到一个固定目录，例如 `C:\Users\<你>\orca-plugins\openclaw-chat`（或直接克隆本仓库）。
-2. Orca 里：设置 → 插件 → 打开插件 → **Development folders…** → 添加该目录。
-3. 在右侧栏打开 **OpenClaw Chat** 面板。开发文件夹在文件变化时会自动重载，以后升级就是把新版解压覆盖同一批文件、重开面板。
+- **界面**：Orca → 设置 → 插件 → Install plugin → Git repository，粘贴本仓库地址：`https://github.com/ghoulghoulgo/orca-openclaw-chat`；或
+- **命令行**：`orca plugin install ghoulghoulgo/orca-openclaw-chat`
 
-命令行等价操作：`orca plugin dev load <目录>`。
+插件以 `trusted-worker` 方式运行（在本机以你的用户权限执行）；Orca 会列出它申请的权限，请你批准一次。Orca 按**版本标签**安装 Git 插件，所以本仓库每个 Release 都带 `v*` 标签。
+
+装好后在侧边栏打开 **OpenClaw Chat** 面板。
+
+以后更新：
+
+```
+orca plugin update --all
+```
+
+如果新版申请新权限或新增设置项，Orca 会提示更新需要批准并打印一条 `--approve` 命令，把它原样跑一次即可。设备身份和设置都在插件目录之外（`~/.openclaw-orca-chat/`），更新不会丢。
+
+备选（开发文件夹方式）：从 Releases 下载 `openclaw-chat-vX.Y.Z.zip` 解压到固定目录，Orca → 设置 → 插件 → **Development folders…** 添加该目录（命令行：`orca plugin dev load <目录>`）；更新就是解压覆盖后重开面板。
 
 首次连接时，worker 可能需要在 OpenClaw 控制台的 Devices 页里批准一次设备/权限——面板顶部会提示。
 

@@ -26,13 +26,24 @@ The panel runs its **own dedicated OpenClaw session** (`agent:main:orca-panel`),
 - Orca ≥ 1.4.246, with plugins enabled.
 - An OpenClaw gateway (2026.12.x) running on the same machine, listening on `127.0.0.1:18789`, with at least one configured agent.
 
-## Install (development folder)
+## Install
 
-1. Download `openclaw-chat-vX.Y.Z.zip` from Releases and unzip it to a fixed folder, e.g. `C:\Users\<you>\orca-plugins\openclaw-chat` (or clone this repo).
-2. In Orca: Settings → Plugins → turn on plugins → **Development folders…** → add that folder.
-3. Open the **OpenClaw Chat** panel from the sidebar. Orca reloads the folder automatically when files change, so updating later is just: unzip the new version over the same files and reopen the panel.
+- **UI**: Orca → Settings → Plugins → Install plugin → Git repository, and paste this repository's URL: `https://github.com/ghoulghoulgo/orca-openclaw-chat`; or
+- **CLI**: `orca plugin install ghoulghoulgo/orca-openclaw-chat`
 
-CLI equivalent: `orca plugin dev load <folder>`.
+The plugin runs as a `trusted-worker` (it executes locally with your user privileges); Orca shows the access it requests and asks you to approve it once. Orca installs Git plugins by **version tag**, so every release of this repository carries a `v*` tag.
+
+Then open the **OpenClaw Chat** panel from the sidebar.
+
+Update later with:
+
+```
+orca plugin update --all
+```
+
+If a new version asks for new access or adds settings, Orca will say the update needs approval and print an `--approve` command — run that command as printed, once. Your device identity and settings live outside the plugin folder (`~/.openclaw-orca-chat/`) and survive updates.
+
+Alternative (development folder): download `openclaw-chat-vX.Y.Z.zip` from Releases, unzip to a fixed folder, then Orca → Settings → Plugins → **Development folders…** → add that folder (CLI: `orca plugin dev load <folder>`). Updating is then unzip-over + reopen the panel.
 
 On first connect the worker may need a device/scope approval in the OpenClaw Control UI (Devices page) — the panel header tells you if that is the case.
 
