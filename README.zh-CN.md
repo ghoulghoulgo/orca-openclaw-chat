@@ -28,10 +28,16 @@
 
 ## 安装
 
-- **界面**：Orca → 设置 → 插件 → Install plugin → Git repository，粘贴本仓库地址：`https://github.com/ghoulghoulgo/orca-openclaw-chat`；或
-- **命令行**：`orca plugin install ghoulghoulgo/orca-openclaw-chat`
+用 Orca 官方的 GitHub 安装方式装固定版本（会请你批准它申请的权限）：
 
-插件以 `trusted-worker` 方式运行（在本机以你的用户权限执行）；Orca 会列出它申请的权限，请你批准一次。Orca 按**版本标签**安装 Git 插件，所以本仓库每个 Release 都带 `v*` 标签。
+```
+orca plugin install ghoulghoulgo/orca-openclaw-chat@v0.2.20
+# 把 Orca 打印的带 --approve 指纹的命令原样再跑一次
+```
+
+或走界面：Orca → 设置 → 插件 → Install plugin → Git repository，粘贴本仓库地址：`https://github.com/ghoulghoulgo/orca-openclaw-chat`。
+
+插件以 `trusted-worker` 方式运行（在本机以你的用户权限执行）。Orca 按**版本标签**安装 Git 插件，所以本仓库每个 Release 都带 `v*` 标签。
 
 装好后在侧边栏打开 **OpenClaw Chat** 面板。
 

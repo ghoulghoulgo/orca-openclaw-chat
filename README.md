@@ -28,10 +28,16 @@ The panel runs its **own dedicated OpenClaw session** (`agent:main:orca-panel`),
 
 ## Install
 
-- **UI**: Orca → Settings → Plugins → Install plugin → Git repository, and paste this repository's URL: `https://github.com/ghoulghoulgo/orca-openclaw-chat`; or
-- **CLI**: `orca plugin install ghoulghoulgo/orca-openclaw-chat`
+Install the pinned release through Orca's official GitHub install (it asks for approval of the requested access):
 
-The plugin runs as a `trusted-worker` (it executes locally with your user privileges); Orca shows the access it requests and asks you to approve it once. Orca installs Git plugins by **version tag**, so every release of this repository carries a `v*` tag.
+```
+orca plugin install ghoulghoulgo/orca-openclaw-chat@v0.2.20
+# re-run the exact command Orca prints with its --approve fingerprint
+```
+
+Or in the UI: Orca → Settings → Plugins → Install plugin → Git repository, and paste this repository's URL: `https://github.com/ghoulghoulgo/orca-openclaw-chat`.
+
+The plugin runs as a `trusted-worker` (it executes locally with your user privileges). Orca installs Git plugins by **version tag**, so every release of this repository carries a `v*` tag.
 
 Then open the **OpenClaw Chat** panel from the sidebar.
 
